@@ -27,9 +27,12 @@ from qwen_ocr import BUSINESS_LINES_KEY, JSON_DIR, SIGNER_KEY, OCR_PROMPT, TYPE_
 DEFAULT_DATA_DIR = Path(__file__).resolve().parent.parent / "data"
 DEFAULT_OUTPUT_DIR = Path(__file__).resolve().parent / "output_flow"
 SUPPORTED_SUFFIXES = {".pdf", ".png", ".jpg", ".jpeg", ".bmp", ".webp", ".tif", ".tiff"}
-OCR_OPTIONS = {"max_new_tokens": 3000, "max_time": 300.0}
+OCR_OPTIONS = {
+    "max_new_tokens": int(os.getenv("OCR_MAX_NEW_TOKENS", "3000")),
+    "max_time": float(os.getenv("OCR_MAX_TIME", "300.0")),
+}
 # Số trang OCR song song khi phải chạy từng trang; nên bằng --max-num-seqs của vLLM.
-OCR_WORKERS = 5
+OCR_WORKERS = int(os.getenv("OCR_WORKERS", "5"))
 # Phải bằng --max-model-len của vLLM. Ảnh + prompt + output phải nằm gọn trong context này.
 MAX_MODEL_LEN = int(os.getenv("QWEN_OCR_MAX_MODEL_LEN", "16384"))
 PIXELS_PER_TOKEN = 28 * 28  # Qwen-VL: mỗi token ảnh ~ một ô 28x28 pixel

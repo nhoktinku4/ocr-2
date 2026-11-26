@@ -1,16 +1,18 @@
 """Đọc ảnh và render từng trang PDF trong giới hạn kích thước."""
 
 import math
+import os
 from pathlib import Path
 
 import cv2
 import numpy as np
 from pdf2image import convert_from_path
 
-MAX_PREPROCESS_PIXELS = 40_000_000  # giới hạn khi render trang PDF
+PDF_DPI = int(os.getenv("PDF_DPI", "300"))
+MAX_PREPROCESS_PIXELS = int(os.getenv("MAX_PREPROCESS_PIXELS", "40000000"))  # giới hạn khi render trang PDF
 
 
-def iter_pdf_images(pdf_path, dpi=300, max_pixels=MAX_PREPROCESS_PIXELS):
+def iter_pdf_images(pdf_path, dpi=PDF_DPI, max_pixels=MAX_PREPROCESS_PIXELS):
     """Giới hạn kích thước ngay khi render, trước khi Pillow mở ảnh trang PDF."""
     if not math.isfinite(dpi) or dpi <= 0:
         raise ValueError("dpi phải là số hữu hạn lớn hơn 0.")

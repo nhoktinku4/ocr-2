@@ -53,7 +53,7 @@ def main():
     parser.add_argument("--reload", action="store_true", help="Server: tự nạp lại khi sửa code (dev)")
     parser.add_argument("--url", help="Client: địa chỉ API (mặc định http://127.0.0.1:<port>)")
     parser.add_argument("--text", action="store_true", help="Client: trả kèm câu trả lời thô của model")
-    parser.add_argument("--timeout", type=float, default=600, help="Client: timeout mỗi file (giây)")
+    parser.add_argument("--timeout", type=float, default=float(os.getenv("API_CLIENT_TIMEOUT", "600")), help="Client: timeout mỗi file (giây)")
     args = parser.parse_args()
     if args.files:
         return send(args)

@@ -1,37 +1,51 @@
-# Đặt file này ở thư mục cha, cạnh source/ (code), qwen-4b/ (model vLLM).
+# docker compose up -d --build api
+# docker compose --profile vllm up -d vllm
+
+# Đặt file này ở thư mục cha, cạnh source/ (code), qwen-4b/ (model vLLM) và .env.
 # Chạy ngay trong thư mục code thì đặt SOURCE_DIR=. trong .env.
-# API (cổng 8002):
+# API (máy chủ: cổng API_PORT, mặc định 8002; trong container luôn là 8000):
 #   docker compose up -d --build api      → POST http://localhost:8002/ocr
 #   docker compose logs -f api
+#   python run_api.py file.pdf --port 8002
 # Chạy batch 1 file hoặc cả thư mục (không qua API; file nằm trong source/):
 #   docker compose run --rm --entrypoint python api main.py input/a.pdf
 #   ./run_ocr.sh /duong/dan/file_hoac_thu_muc     (file ở bất kỳ đâu trên máy)
 # Chạy kèm vLLM trong compose (cần GPU NVIDIA + nvidia-container-toolkit):
 #   docker compose --profile vllm up -d vllm  (rồi đặt QWEN_OCR_BASE_URL=http://vllm:8007/v1)
+# QWEN_OCR_MAX_MODEL_LEN dùng chung cho api và --max-model-len của vllm: đổi một chỗ là khớp cả hai.
 services:
   # API HTTP (api.py)
   api:
     build: .
-    image: ocr-gpkd
-    container_name: ocr-gpkd
+    image: ${API_IMAGE:-ocr-gpkd}
+    container_name: ${API_CONTAINER_NAME:-ocr-gpkd}
     environment:
       QWEN_OCR_BASE_URL: ${QWEN_OCR_BASE_URL:-http://host.docker.internal:8007/v1}
       QWEN_OCR_MODEL: ${QWEN_OCR_MODEL:-qwen-ocr}
       QWEN_OCR_API_KEY: ${QWEN_OCR_API_KEY:-EMPTY}
-      QWEN_OCR_MAX_MODEL_LEN: ${QWEN_OCR_MAX_MODEL_LEN:-16384}
+      QWEN_OCR_MAX_MODEL_LEN: ${QWEN_OCR_MAX_MODEL_LEN:-12000}
+      OCR_WORKERS: ${OCR_WORKERS:-5}
+      OCR_MAX_NEW_TOKENS: ${OCR_MAX_NEW_TOKENS:-3000}
+      OCR_MAX_TIME: ${OCR_MAX_TIME:-300}
+      OCR_TIMEOUT: ${OCR_TIMEOUT:-120}
+      OCR_MAX_PIXELS: ${OCR_MAX_PIXELS:-1605632}
+      PDF_DPI: ${PDF_DPI:-300}
+      MAX_PREPROCESS_PIXELS: ${MAX_PREPROCESS_PIXELS:-40000000}
       # logger.py: log ghi vào source/logs/ocr.log, xoay vòng mỗi ngày.
       LOG_DIR: /app/logs
       LOG_LEVEL: ${LOG_LEVEL:-INFO}
+      LOG_BACKUP_COUNT: ${LOG_BACKUP_COUNT:-5}
     extra_hosts:
       - "host.docker.internal:host-gateway"
     volumes:
-      # Code mount từ máy 
+      # Code mount từ máy
       - ${SOURCE_DIR:-./source}:/app
-    entrypoint: ["python", "run_api.py"]
+    # Cổng trong container cố định 8000; đổi cổng trên máy chủ bằng API_PORT.
+    entrypoint: ["uvicorn", "api:app", "--host", "0.0.0.0", "--port", "8000"]
     ports:
-      - "${API_PORT:-8002}:8002"
+      - "${API_PORT:-8002}:8000"
     healthcheck:
-      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8002/health', timeout=4)"]
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=4)"]
       interval: 30s
       timeout: 5s
       start_period: 30s
@@ -40,23 +54,23 @@ services:
 
   vllm:
     profiles: ["vllm"]
-    container_name: vllm-qwen-ocr
-    image: vllm/vllm-openai:latest
+    container_name: ${VLLM_CONTAINER_NAME:-vllm-qwen-ocr}
+    image: ${VLLM_IMAGE:-vllm/vllm-openai:latest}
     command: >
       --model /models/qwen
       --served-model-name ${QWEN_OCR_MODEL:-qwen-ocr}
-      --port 8007
-      --quantization bitsandbytes
-      --gpu-memory-utilization 0.14
-      --max-model-len 16384
-      --limit-mm-per-prompt '{"image": 8}'
-      --max-num-seqs 5
-      --compilation-config '{"cudagraph_mode": "PIECEWISE"}'
+      --port ${VLLM_PORT:-8007}
+      --quantization ${VLLM_QUANTIZATION:-bitsandbytes}
+      --gpu-memory-utilization ${VLLM_GPU_MEMORY_UTILIZATION:-0.15}
+      --max-model-len ${QWEN_OCR_MAX_MODEL_LEN:-12000}
+      --limit-mm-per-prompt '{"image": ${VLLM_MAX_IMAGES_PER_PROMPT:-8}}'
+      --max-num-seqs ${VLLM_MAX_NUM_SEQS:-5}
+      --compilation-config '{"cudagraph_mode": "${VLLM_CUDAGRAPH_MODE:-PIECEWISE}"}'
     ports:
-      - "8007:8007"
+      - "${VLLM_PORT:-8007}:${VLLM_PORT:-8007}"
     ipc: host
     healthcheck:
-      test: ["CMD", "python3", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8007/health', timeout=4)"]
+      test: ["CMD", "python3", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:${VLLM_PORT:-8007}/health', timeout=4)"]
       interval: 30s
       timeout: 5s
       start_period: 600s
@@ -64,12 +78,12 @@ services:
     volumes:
       - ${VLLM_MODEL_DIR:-./qwen-4b}:/models/qwen:ro
     environment:
-      HF_HUB_OFFLINE: "1"
+      HF_HUB_OFFLINE: "${HF_HUB_OFFLINE:-1}"
     deploy:
       resources:
         reservations:
           devices:
             - driver: nvidia
-              count: all
+              count: ${VLLM_GPU_COUNT:-all}
               capabilities: [gpu]
     restart: unless-stopped

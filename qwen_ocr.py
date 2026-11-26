@@ -14,7 +14,8 @@ import httpx
 
 from logger import logger
 
-DEFAULT_MAX_PIXELS = 1_605_632
+DEFAULT_MAX_PIXELS = int(os.getenv("OCR_MAX_PIXELS", "1605632"))
+DEFAULT_TIMEOUT = float(os.getenv("OCR_TIMEOUT", "120.0"))
 JSON_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "json")
 TYPE_DESCRIPTIONS = {
     "doanh_nghiep": 'Giấy chứng nhận đăng ký doanh nghiệp (công ty TNHH, cổ phần, doanh nghiệp tư nhân...; '
@@ -125,7 +126,7 @@ class QwenOCR:
     """Gọi model Qwen được phục vụ bởi vLLM qua OpenAI Chat Completions."""
 
     def __init__(self, base_url: str | None = None, model: str | None = None,
-                 max_pixels: int = DEFAULT_MAX_PIXELS, timeout: float = 120.0) -> None:
+                 max_pixels: int = DEFAULT_MAX_PIXELS, timeout: float = DEFAULT_TIMEOUT) -> None:
         from openai import OpenAI
 
         if max_pixels < 65_536:
