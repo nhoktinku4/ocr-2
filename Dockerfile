@@ -1,9 +1,5 @@
 FROM python:3.12-slim
 
-# poppler-utils: pdf2image đọc PDF
-RUN apt-get update && apt-get install -y --no-install-recommends poppler-utils \
-    && rm -rf /var/lib/apt/lists/*
-
 WORKDIR /app
 
 RUN pip install --no-cache-dir \
@@ -11,7 +7,6 @@ RUN pip install --no-cache-dir \
     opencv-python-headless==5.0.0.93 \
     numpy==2.3.5 \
     pillow==13.0.0 \
-    pdf2image==1.17.0 \
     pymupdf==2.1 \
     httpx==0.28.1 \
     openai==3.49.0 \

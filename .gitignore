@@ -7,3 +7,7 @@ docling-layout-heron/
 logs/
 input/
 .env
+*.png
+*.jpg
+*.jpeg
+*.pdf

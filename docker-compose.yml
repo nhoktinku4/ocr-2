@@ -35,6 +35,7 @@ services:
       LOG_DIR: /app/logs
       LOG_LEVEL: ${LOG_LEVEL:-INFO}
       LOG_BACKUP_COUNT: ${LOG_BACKUP_COUNT:-5}
+      TZ: ${TZ:-Asia/Ho_Chi_Minh}
     extra_hosts:
       - "host.docker.internal:host-gateway"
     volumes:
@@ -79,6 +80,7 @@ services:
       - ${VLLM_MODEL_DIR:-./qwen-4b}:/models/qwen:ro
     environment:
       HF_HUB_OFFLINE: "${HF_HUB_OFFLINE:-1}"
+      TZ: ${TZ:-Asia/Ho_Chi_Minh}
     deploy:
       resources:
         reservations:

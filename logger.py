@@ -32,6 +32,25 @@ class MicrosecondFormatter(logging.Formatter):
         return super().format(record)
 
 
+class ReadableTimedRotatingFileHandler(TimedRotatingFileHandler):
+    """Ensure rotated and newly created log files are readable by non-root host users."""
+
+    def _open(self):
+        stream = super()._open()
+        try:
+            os.chmod(self.baseFilename, 0o644)
+        except OSError:
+            pass
+        return stream
+
+
+class HealthCheckFilter(logging.Filter):
+    """Drop repetitive Docker /health access logs."""
+
+    def filter(self, record):
+        return "/health" not in record.getMessage()
+
+
 def create_logger(logfile="ocr.log"):
     """Configure the shared OCR logger; environment settings override defaults."""
     level_name = os.environ.get("LOG_LEVEL", "INFO").upper()
@@ -55,7 +74,7 @@ def create_logger(logfile="ocr.log"):
     log_path.parent.mkdir(parents=True, exist_ok=True)
 
     formatter = MicrosecondFormatter()
-    file_handler = TimedRotatingFileHandler(
+    file_handler = ReadableTimedRotatingFileHandler(
         filename=log_path,
         when="midnight",
         backupCount=backup_count,
@@ -79,8 +98,23 @@ def create_logger(logfile="ocr.log"):
         handler.setFormatter(formatter)
         handler._ocr_handler = True
         app_logger.addHandler(handler)
+
+    # Ghi thêm log startup và request của Uvicorn vào cùng file ocr.log
+    for uvicorn_logger_name in ("uvicorn.error", "uvicorn.access"):
+        uv_logger = logging.getLogger(uvicorn_logger_name)
+        for handler in list(uv_logger.handlers):
+            if getattr(handler, "_ocr_handler", False):
+                uv_logger.removeHandler(handler)
+        uv_logger.addHandler(file_handler)
+        if uvicorn_logger_name == "uvicorn.access":
+            for flt in list(uv_logger.filters):
+                if getattr(flt, "_ocr_filter", False):
+                    uv_logger.removeFilter(flt)
+            health_filter = HealthCheckFilter()
+            health_filter._ocr_filter = True
+            uv_logger.addFilter(health_filter)
+
     return app_logger
 
 
 logger = create_logger()
- 

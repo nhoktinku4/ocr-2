@@ -93,7 +93,15 @@ def _merge_value(template, values):
                     seen.add(key)
                     merged.append(item)
         return merged
+    # Mẫu là giá trị đơn (chuỗi): nếu model trả object/list thì lấy chuỗi đầu tiên, không để lọt cấu trúc lạ.
+    values = [_first_text(v) for v in values]
     return next((v for v in values if not _empty(v)), None)
+
+
+def _first_text(value):
+    if isinstance(value, dict):
+        value = next((v for v in value.values() if not _empty(v)), None)
+    return _first_text(value) if isinstance(value, dict) else value
 
 
 def _kind_of(result, templates):
@@ -253,7 +261,7 @@ def run_flow(source, output=None, engine=None, templates=None):
                 raise ValueError(f"Đầu vào phải là file PDF hoặc ảnh: {path}")
         output = Path(output) if output else DEFAULT_OUTPUT_DIR / sources[0].stem
         output.mkdir(parents=True, exist_ok=True)
-        logger.info(f"Bắt đầu xử lý {', '.join(map(str, sources))} → {output}")
+        logger.info(f"Bắt đầu OCR: {', '.join(p.name for p in sources)}")
         images = [_to_pil(image) for path in sources for _, image in iter_images(path)]
         if not images:
             raise ValueError("Đầu vào không có ảnh/trang để xử lý.")
@@ -262,7 +270,7 @@ def run_flow(source, output=None, engine=None, templates=None):
         (output / "extract.json").write_text(json.dumps(extracted, ensure_ascii=False, indent=2),
                                              encoding="utf-8")
         seconds = time.perf_counter() - started
-        logger.info(f"Xong {len(images)} trang trong {seconds:.3f} giây")
+        logger.info(f"Xong {len(images)} trang trong {seconds:.2f}s")
         logger.info("Kết quả trích xuất: %s", json.dumps(extracted, ensure_ascii=False))
         return {"source": ", ".join(map(str, sources)), "pages": len(images), "seconds": round(seconds, 2), "text": text,
                 "extracted": extracted}
@@ -339,3 +347,4 @@ def main():
 
 if __name__ == "__main__":
     raise SystemExit(main())
+ 

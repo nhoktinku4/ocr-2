@@ -74,9 +74,26 @@ def build_ocr_prompt() -> str:
         "    Example: header \"SỞ KẾ HOẠCH VÀ ĐẦU TƯ TỈNH BÌNH PHƯỚC / PHÒNG ĐĂNG KÝ KINH DOANH\" → "
         "{\"so\": \"Sở Kế hoạch và Đầu tư\", \"phong\": \"Phòng Đăng ký kinh doanh\", \"tinh_thanh\": \"Bình Phước\"}.\n"
         "  co_quan_cap (ho_kinh_doanh): ubnd = e.g. \"UBND huyện X\", phong = e.g. \"Phòng Tài chính - Kế hoạch\".\n"
-        "- ma_so_doanh_nghiep / ma_so_ho_kinh_doanh / so_dang_ky: only the code digits.\n"
-        "- dang_ky_lan_dau: date of first registration; dang_ky_thay_doi: lan_thu = change number, "
-        "ngay = date of that change. Dates as written, preferably dd/mm/yyyy.\n"
+        "- ma_so_doanh_nghiep / ma_so_ho_kinh_doanh / so_dang_ky: only the code (digits and letters), without the label.\n"
+        "  ma_so_ho_kinh_doanh (ho_kinh_doanh only) = the value of the label \"Mã số hộ kinh doanh\" (or \"Mã số thuế\"). "
+        "It usually has 10 digits, optionally followed by \"-001\" style suffix.\n"
+        "  so_dang_ky (ho_kinh_doanh only) = the value of the label \"Số đăng ký hộ kinh doanh\", or of the "
+        "label \"Số:\" / \"Số\" alone near the top of the certificate (the certificate number, often like \"01G8025592\" "
+        "or \"53K8007705\").\n"
+        "  These two are DIFFERENT fields with different labels: read each ONLY from its own label. NEVER copy the "
+        "value of one into the other, even if one is missing or unreadable: use null for the missing one. "
+        "If both fields would get the same value, re-check the labels; they are normally different numbers.\n"
+        "- dang_ky_lan_dau: a DATE STRING, never true/false. It is the date after \"Đăng ký lần đầu, ngày ...\" "
+        "(first registration), e.g. \"16 tháng 06 năm 2025\" → \"16/06/2025\". "
+        "If the date is not shown, use null (do not answer true just because the words \"Đăng ký lần đầu\" appear).\n"
+        "- dang_ky_thay_doi: lan_thu = the change number (digit string, e.g. \"1\"), ngay = the date of that change "
+        "(\"Đăng ký thay đổi lần thứ ..., ngày ...\"), as dd/mm/yyyy. Both null if the certificate has no change "
+        "registration; never true/false.\n"
+        "- All dates: write as dd/mm/yyyy (day and month with 2 digits).\n"
+        "- ten_ho_kinh_doanh (ho_kinh_doanh only): a single plain STRING, NOT an object (no tieng_viet / "
+        "tieng_nuoc_ngoai / viet_tat sub-keys). It is the text after the label \"Tên hộ kinh doanh\" "
+        "(label itself excluded), copied exactly as written, e.g. \"HỘ KINH DOANH MÌ CAY 379\". "
+        "Do not add or remove words, and do not mix in the owner's name, the address or the business line.\n"
         "- ten_cong_ty.tieng_viet / tieng_nuoc_ngoai / viet_tat: company name in Vietnamese, "
         "foreign language, abbreviation.\n"
         "- dia_chi: address only; dien_thoai, fax, email, website: each in its own field.\n"
@@ -103,9 +120,11 @@ def build_ocr_prompt() -> str:
         "- The section \"Thông tin về chủ sở hữu\" (owner of a single-member LLC / private enterprise) "
         "goes into chu_so_huu (one object per owner), same as \"Danh sách thành viên góp vốn\" / "
         "\"Danh sách cổ đông sáng lập\".\n"
-        "- nguoi_dai_dien: ONLY the person(s) in the section \"Người đại diện theo pháp luật\" "
-        "(one object per representative); do not copy owners or members into it unless they are also "
-        "listed in that section.\n"
+        "- nguoi_dai_dien: ONLY the person(s) explicitly listed under the heading "
+        "\"Người đại diện theo pháp luật\" / \"Người đại diện theo pháp luật của công ty\" "
+        "(one object per representative). If that section is missing, not shown in the images, "
+        "or empty, return an empty list [] for nguoi_dai_dien: NEVER copy or infer from "
+        "section \"4. Thông tin về chủ sở hữu\" (chu_so_huu) or from members/shareholders.\n"
         f"- {SIGNER_KEY}: the name in the signature block at the end of the certificate (under \"TRƯỞNG PHÒNG\", "
         "\"PHÓ TRƯỞNG PHÒNG\", \"KT. TRƯỞNG PHÒNG\", \"TM. ỦY BAN NHÂN DÂN\", next to the stamp/seal). "
         "The signer is the issuing official: put that name ONLY in "
@@ -177,8 +196,10 @@ class QwenOCR:
             per_image = max(65_536, min(per_image, max_total_pixels // len(images)))
         started = time.perf_counter()
         encoded = [self._encode(im, per_image) for im in images]
-        logger.info(f"Đã mã hóa {len(images)} ảnh (≤{per_image:,} px/ảnh, {sum(map(len, encoded)) / 1e6:.1f} MB base64) "
-                    f"trong {time.perf_counter() - started:.1f}s; gửi tới {self.client.base_url}")
+        logger.info(
+            f"Đã nhận {len(images)} ảnh (≤{per_image:,} px/ảnh, {sum(map(len, encoded)) / 1e6:.1f} MB base64) "
+            f"trong {time.perf_counter() - started:.2f}s; gửi tới {self.client.base_url} (model={self.model})"
+        )
         content = [{"type": "image_url", "image_url": {"url": f"data:image/png;base64,{e}"}} for e in encoded]
         options = {"timeout": max_time} if max_time is not None else {}
         started = time.perf_counter()
@@ -193,9 +214,16 @@ class QwenOCR:
             )
         except OpenAIError as exc:
             raise RuntimeError(f"Không thể OCR qua vLLM ({self.client.base_url}): {exc}") from exc
-        logger.info(f"vLLM trả lời sau {time.perf_counter() - started:.1f}s, usage={getattr(response, 'usage', None)}")
+        usage = getattr(response, "usage", None) 
+        usage_str = (
+            f"prompt={usage.prompt_tokens}, completion={usage.completion_tokens}, total={usage.total_tokens} tokens"
+            if usage is not None else "usage=N/A"
+        )
+        logger.info(f"vLLM ({self.model}) trả lời sau {time.perf_counter() - started:.2f}s ({usage_str})")
         if not response.choices or response.choices[0].message.content is None:
             raise RuntimeError("vLLM trả về phản hồi không có nội dung OCR.")
         if response.choices[0].finish_reason == "length":
             logger.warning("Kết quả OCR có thể bị cắt (finish_reason=length). Tăng max_new_tokens nếu cần.")
         return response.choices[0].message.content.strip()
+
+ 
