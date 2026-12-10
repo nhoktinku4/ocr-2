@@ -173,6 +173,38 @@ def _drop_signers(result):
 
 
 _PROVINCE_RE = re.compile(r"\s+(t[iỉ]nh|th[aà]nh\s+ph[oố]|tp\.?)\s+(.+)$", re.IGNORECASE)
+# Mã số hộ kinh doanh (MST): 10 chữ số (có thể kèm -NNN) hoặc 12 chữ số (số định danh cá nhân từ 01/07/2025).
+_HKD_TAX_CODE_RE = re.compile(r"^(?:\d{10}(?:-\d{3})?|\d{12})$")
+# Mã số đăng ký hộ kinh doanh: 2 chữ số (tỉnh/TP) + 1 chữ cái (quận/huyện) + 8 (loại hình HKD) + 6 chữ số.
+_HKD_REG_CODE_RE = re.compile(r"^\d{2}[A-Z]8\d{6}$")
+
+
+def _clean_hkd_code(value):
+    if _empty(value):
+        return None
+    return re.sub(r"\s+", "", str(value)).upper()
+
+
+def _filter_hkd_codes(result):
+    """Lọc & phân loại đúng ma_so_ho_kinh_doanh (10/12 chữ số) và so_dang_ky (2 số + 1 chữ + 8 + 6 số)."""
+    if "ma_so_ho_kinh_doanh" not in result and "so_dang_ky" not in result:
+        return result
+    raw_ms, raw_sdk = result.get("ma_so_ho_kinh_doanh"), result.get("so_dang_ky")
+    ms_val, sdk_val = _clean_hkd_code(raw_ms), _clean_hkd_code(raw_sdk)
+    new_ms = ms_val if ms_val and _HKD_TAX_CODE_RE.match(ms_val) else None
+    new_sdk = sdk_val if sdk_val and _HKD_REG_CODE_RE.match(sdk_val) else None
+    if new_ms is None and sdk_val and _HKD_TAX_CODE_RE.match(sdk_val):
+        new_ms = sdk_val
+    if new_sdk is None and ms_val and _HKD_REG_CODE_RE.match(ms_val):
+        new_sdk = ms_val
+    if (new_ms, new_sdk) != (raw_ms, raw_sdk):
+        logger.info(
+            f"Lọc mã HKD: ma_so_ho_kinh_doanh={raw_ms!r} → {new_ms!r}, "
+            f"so_dang_ky={raw_sdk!r} → {new_sdk!r}"
+        )
+    result["ma_so_ho_kinh_doanh"] = new_ms
+    result["so_dang_ky"] = new_sdk
+    return result
 
 
 def _split_province(result):
@@ -191,7 +223,7 @@ def _split_province(result):
 
 def _merge_pages(results, templates):
     """Gộp JSON của các trang thành một kết quả theo mẫu của loại xuất hiện nhiều nhất."""
-    results = [_split_province(_drop_signers(_main_business_line(dict(r)))) for r in results]
+    results = [_filter_hkd_codes(_split_province(_drop_signers(_main_business_line(dict(r))))) for r in results]
     kinds = [_kind_of(r, templates) for r in results]
     kind = max(set(kinds), key=kinds.count)
     merged = _merge_value(templates[kind], [r for r, k in zip(results, kinds) if k == kind])
